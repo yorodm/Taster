@@ -37,7 +37,18 @@ enum ECtrlTags
   kCtrlTagVersionNumber = 0,
   kCtrlTagSlider,
   kCtrlTagTitle,
-  kCtrlTagWaveform
+  kCtrlTagWaveform,
+  kCtrlTagLoadBtn,
+  kCtrlTagGain,
+  kCtrlTagAttack,
+  kCtrlTagDecay,
+  kCtrlTagSustain,
+  kCtrlTagRelease,
+  kCtrlTagMidiNote,
+  kCtrlTagMinVel,
+  kCtrlTagMaxVel,
+  kCtrlTagObeyNoteOff,
+  kCtrlTagRowCount
 };
 
 using namespace iplug;
