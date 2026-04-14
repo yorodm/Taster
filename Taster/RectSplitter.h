@@ -43,6 +43,14 @@ public:
     return mRemaining;
   }
 
+  inline float W() const {
+      return mRemaining.W();
+  }
+
+  inline float H() const {
+      return mRemaining.H();
+  }
+
 private:
   IRECT mRemaining;
 };
