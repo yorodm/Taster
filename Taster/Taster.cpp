@@ -103,7 +103,7 @@ Taster::Taster(const InstanceInfo& info)
       .WithShowLabel(true)        // Show parameter name
       .WithShowValue(true)        // Show current value
       // Colors (Ableton-inspired)
-      .WithColor(EVColor::kBG, IColor(255, 36, 36, 36))     // knob body
+      .WithColor(EVColor::kBG, COLOR_TRANSPARENT)                 // no widget bg fill
       .WithColor(EVColor::kFG, IColor(255, 190, 190, 190))  // indicator
       .WithColor(EVColor::kPR, IColor(255, 0, 140, 255))    // active arc (blue)
       .WithColor(EVColor::kFR, IColor(255, 60, 60, 60))     // frame
