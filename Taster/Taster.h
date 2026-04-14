@@ -12,6 +12,10 @@ const int kNumPresets = 1;
 enum EParams
 {
   kParamGain = 0,
+  kParamAttack,
+  kParamDelay,
+  kParamSustain,
+  kParamRelease,
   kNumParams
 };
 
@@ -34,7 +38,7 @@ public:
 #if IPLUG_EDITOR
   bool OnHostRequestingSupportedViewConfiguration(int width, int height) override { return true; }
 #endif
-  
+
 #if IPLUG_DSP // http://bit.ly/2S64BDd
   void ProcessBlock(sample** inputs, sample** outputs, int nFrames) override;
   void OnReset() override;
