@@ -39,18 +39,18 @@ Taster::Taster(const InstanceInfo& info)
     const float scale = std::min(scaleX, scaleY);
 
     // Minimum constraints for functional areas
-    const float kMinTopH = 200.f;
-    const float kMinBottomH = 180.f;
+    const float kMinTopH = 180.f;
+    const float kMinBottomH = 150.f;
     const float kMinWaveformW = 200.f;
     const float kMinLoadAreaW = 200.f;
-    const float kMinCellSize = 60.f;
 
-    // Scaled padding
-    const float scaledPadding = -10.f * scale;
-    const float scaledSmallPadding = -5.f * scale;
+    // Scaled padding (tight, maximize knob widget size)
+    const float scaledPadding = 0.f;
+    const float scaledSmallPadding = -3.f * scale;
 
     // Calculate zone heights proportionally with minimums
-    float topH = std::max(kMinTopH, bounds.H() * 0.6f);
+    // 70% top section (waveform + load), 30% bottom section (knobs)
+    float topH = std::max(kMinTopH, bounds.H() * 0.7f);
     float bottomH = bounds.H() - topH;
 
     // Ensure bottom area doesn't go below minimum
@@ -58,14 +58,15 @@ Taster::Taster(const InstanceInfo& info)
       bottomH = kMinBottomH;
       topH = bounds.H() - bottomH;
     }
-    
+
     // Convert pixel heights to fractions for RectSplitter
+    // NOTE: TakeTop/TakeBottom apply fractions to the CURRENT remaining area,
+    // not the original bounds. So we must convert against the remaining size.
     float topFrac = topH / bounds.H();
-    float bottomFrac = bottomH / bounds.H();
 
     RectSplitter splitter(bounds);
     IRECT topArea = splitter.TakeTop(topFrac);
-    IRECT bottomArea = splitter.TakeBottom(bottomFrac);
+    IRECT bottomArea = splitter.TakeRemaining();  // All that's left after top
 
     RectSplitter topSplitter(topArea);
     float waveFrac = 0.6f;
@@ -87,31 +88,48 @@ Taster::Taster(const InstanceInfo& info)
       loadControlArea = topSplitter.TakeRemaining().GetPadded(scaledPadding);
     }
 
-    // Grid for knobs
+    // Knob area — use full bottom area with minimal padding
     IRECT gridArea = bottomArea.GetPadded(scaledPadding);
 
     // Scaled font sizes
     const float titleFontSize = 40.f * scale;
     const float versionFontSize = 12.f * scale;
-    const float waveFontSize = 14.f * scale;
 
-    // IVStyle for knobs (Ableton-like palette)
+    // IVStyle for knobs — labels visible, values editable
     const IVStyle style = IVStyle()
       // Layout / visibility
       .WithDrawFrame(false)
       .WithDrawShadows(false)
-      .WithShowLabel(false)
-      .WithShowValue(false)
-      // Colors (tuned to Ableton-like palette)
-      .WithColor(EVColor::kBG, IColor(255, 36, 36, 36))     // knob body (dark grey)
-      .WithColor(EVColor::kFG, IColor(255, 190, 190, 190))  // indicator (soft white)
-      .WithColor(EVColor::kPR, IColor(255, 0, 140, 255))    // Ableton-style blue
-      .WithColor(EVColor::kFR, IColor(255, 60, 60, 60))     // subtle frame (barely visible)
-      // Shape tuning
-      .WithRoundness(1.0f)   // perfectly circular
-      .WithFrameThickness(0.0f); // no visible frame
+      .WithShowLabel(true)        // Show parameter name
+      .WithShowValue(true)        // Show current value
+      // Colors (Ableton-inspired)
+      .WithColor(EVColor::kBG, IColor(255, 36, 36, 36))     // knob body
+      .WithColor(EVColor::kFG, IColor(255, 190, 190, 190))  // indicator
+      .WithColor(EVColor::kPR, IColor(255, 0, 140, 255))    // active arc (blue)
+      .WithColor(EVColor::kFR, IColor(255, 60, 60, 60))     // frame
+      .WithColor(EVColor::kX1, COLOR_WHITE)                  // label text
+      .WithColor(EVColor::kX2, COLOR_WHITE)                  // value text
+      // Shape / sizing
+      .WithRoundness(1.0f)       // circular knob
+      .WithFrameThickness(0.5f)  // thin outer frame
+      .WithWidgetFrac(0.95f);    // knob fills 95% of cell (maximum size)
 
-    // Resize handler - update all existing controls
+    // Helper to create knobs with the shared style
+    // Constructor: IVKnobControl(bounds, paramIdx, label, style, valueIsEditable, valueInWidget, a1, a2, aAnchor, direction, gearing, trackSize)
+    auto makeKnob = [&](const IRECT& cell, int paramIdx, ECtrlTags tag) {
+      pGraphics->AttachControl(new IVKnobControl(cell, paramIdx, "", style,
+        true  /*valueIsEditable*/,
+        false /*valueInWidget*/,
+        -135.f, 135.f, -135.f,  // 270° arc
+        EDirection::Vertical, DEFAULT_GEARING, 2.f), tag);
+    };
+
+    // Helper to create toggles
+    auto makeToggle = [&](const IRECT& cell, int paramIdx, ECtrlTags tag) {
+      pGraphics->AttachControl(new IVToggleControl(cell, paramIdx, "", style), tag);
+    };
+
+    // Resize handler — update all existing controls
     if (pGraphics->NControls()) {
       pGraphics->GetBackgroundControl()->SetTargetAndDrawRECTs(bounds);
       pGraphics->GetControlWithTag(kCtrlTagWaveform)->SetTargetAndDrawRECTs(waveControlArea);
@@ -190,7 +208,7 @@ Taster::Taster(const InstanceInfo& info)
 
     for (int i = 0; i < row1Cols; ++i) {
       IRECT cell = row1.GetGridCell(i, 1, row1Cols).GetPadded(scaledPadding);
-      pGraphics->AttachControl(new IVKnobControl(cell, row1Params[i], "", style), row1Tags[i]);
+      makeKnob(cell, row1Params[i], row1Tags[i]);
     }
 
     // Row 2 (4 columns): MIDI Note, Min Vel, Max Vel, Obey Note Off
@@ -201,9 +219,9 @@ Taster::Taster(const InstanceInfo& info)
     for (int i = 0; i < row2Cols; ++i) {
       IRECT cell = row2.GetGridCell(i, 1, row1Cols).GetPadded(scaledPadding);
       if (i == 3) {
-        pGraphics->AttachControl(new IVToggleControl(cell, row2Params[i], "", style), row2Tags[i]);
+        makeToggle(cell, row2Params[i], row2Tags[i]);
       } else {
-        pGraphics->AttachControl(new IVKnobControl(cell, row2Params[i], "", style), row2Tags[i]);
+        makeKnob(cell, row2Params[i], row2Tags[i]);
       }
     }
   };
