@@ -28,25 +28,128 @@ Taster::Taster(const InstanceInfo& info)
 
   mLayoutFunc = [&](IGraphics* pGraphics) {
     const IRECT bounds = pGraphics->GetBounds();
+
+    // Base design dimensions
+    const float kBaseWidth = 1024.f;
+    const float kBaseHeight = 768.f;
+
+    // Calculate scaling factors
+    const float scaleX = bounds.W() / kBaseWidth;
+    const float scaleY = bounds.H() / kBaseHeight;
+    const float scale = std::min(scaleX, scaleY);
+
+    // Minimum constraints for functional areas
+    const float kMinTopH = 200.f;
+    const float kMinBottomH = 180.f;
+    const float kMinWaveformW = 200.f;
+    const float kMinLoadAreaW = 200.f;
+    const float kMinCellSize = 60.f;
+
+    // Scaled padding
+    const float scaledPadding = -10.f * scale;
+    const float scaledSmallPadding = -5.f * scale;
+
+    // Calculate zone heights proportionally with minimums
+    float topH = std::max(kMinTopH, bounds.H() * 0.6f);
+    float bottomH = bounds.H() - topH;
+
+    // Ensure bottom area doesn't go below minimum
+    if (bottomH < kMinBottomH) {
+      bottomH = kMinBottomH;
+      topH = bounds.H() - bottomH;
+    }
+    
+    // Convert pixel heights to fractions for RectSplitter
+    float topFrac = topH / bounds.H();
+    float bottomFrac = bottomH / bounds.H();
+
     RectSplitter splitter(bounds);
+    IRECT topArea = splitter.TakeTop(topFrac);
+    IRECT bottomArea = splitter.TakeBottom(bottomFrac);
 
-    IRECT topArea = splitter.TakeTop(0.6f);
     RectSplitter topSplitter(topArea);
+    float waveFrac = 0.6f;
+    IRECT waveControlArea = topSplitter.TakeLeft(waveFrac).GetPadded(scaledPadding);
+    IRECT loadControlArea = topSplitter.TakeRemaining().GetPadded(scaledPadding);
 
-    IRECT bottomArea = splitter.TakeRemaining();
-    IRECT waveControlArea = topSplitter.TakeLeft(0.6f).GetPadded(-10);
-    IRECT loadControlArea = topSplitter.TakeRemaining().GetPadded(-10);
+    // Ensure minimum widths (recalculate with fractions)
+    if (waveControlArea.W() < kMinWaveformW) {
+      topSplitter = RectSplitter(topArea);
+      waveFrac = kMinWaveformW / topArea.W();
+      waveControlArea = topSplitter.TakeLeft(waveFrac).GetPadded(scaledPadding);
+      loadControlArea = topSplitter.TakeRemaining().GetPadded(scaledPadding);
+    }
 
-    // Grid for knobs: 2 rows, 4 columns
-    IRECT gridArea = bottomArea.GetPadded(-10);
+    if (loadControlArea.W() < kMinLoadAreaW) {
+      topSplitter = RectSplitter(topArea);
+      waveFrac = 1.0f - (kMinLoadAreaW / topArea.W());
+      waveControlArea = topSplitter.TakeLeft(waveFrac).GetPadded(scaledPadding);
+      loadControlArea = topSplitter.TakeRemaining().GetPadded(scaledPadding);
+    }
 
+    // Grid for knobs
+    IRECT gridArea = bottomArea.GetPadded(scaledPadding);
+
+    // Scaled font sizes
+    const float titleFontSize = 40.f * scale;
+    const float versionFontSize = 12.f * scale;
+    const float waveFontSize = 14.f * scale;
+
+    // IVStyle for knobs (Ableton-like palette)
+    const IVStyle style = IVStyle()
+      // Layout / visibility
+      .WithDrawFrame(false)
+      .WithDrawShadows(false)
+      .WithShowLabel(false)
+      .WithShowValue(false)
+      // Colors (tuned to Ableton-like palette)
+      .WithColor(EVColor::kBG, IColor(255, 36, 36, 36))     // knob body (dark grey)
+      .WithColor(EVColor::kFG, IColor(255, 190, 190, 190))  // indicator (soft white)
+      .WithColor(EVColor::kPR, IColor(255, 0, 140, 255))    // Ableton-style blue
+      .WithColor(EVColor::kFR, IColor(255, 60, 60, 60))     // subtle frame (barely visible)
+      // Shape tuning
+      .WithRoundness(1.0f)   // perfectly circular
+      .WithFrameThickness(0.0f); // no visible frame
+
+    // Resize handler - update all existing controls
     if (pGraphics->NControls()) {
       pGraphics->GetBackgroundControl()->SetTargetAndDrawRECTs(bounds);
       pGraphics->GetControlWithTag(kCtrlTagWaveform)->SetTargetAndDrawRECTs(waveControlArea);
-      // We would need to update others too if we used tags for everything
+
+      // Load area controls
+      IRECT titleBounds = loadControlArea.GetFromTop(loadControlArea.H() * 0.4f);
+      IRECT loadBtnBounds = loadControlArea.GetFromTop(loadControlArea.H() * 0.7f).GetReducedFromTop(loadControlArea.H() * 0.4f).GetPadded(scaledSmallPadding);
+      IRECT versionBounds = loadControlArea.GetFromBottom(loadControlArea.H() * 0.3f).GetPadded(scaledSmallPadding);
+
+      pGraphics->GetControlWithTag(kCtrlTagTitle)->SetTargetAndDrawRECTs(titleBounds);
+      pGraphics->GetControlWithTag(kCtrlTagLoadBtn)->SetTargetAndDrawRECTs(loadBtnBounds);
+      pGraphics->GetControlWithTag(kCtrlTagVersionNumber)->SetTargetAndDrawRECTs(versionBounds);
+
+      // Bottom grid
+      RectSplitter bottomSplitter(gridArea);
+      IRECT row1 = bottomSplitter.TakeTop(0.5f);
+      IRECT row2 = bottomSplitter.TakeRemaining();
+
+      // Row 1 knobs (5 columns)
+      const int row1Cols = 5;
+      for (int i = 0; i < row1Cols; ++i) {
+        IRECT cell = row1.GetGridCell(i, 1, row1Cols).GetPadded(scaledPadding);
+        ECtrlTags tag = (ECtrlTags)(kCtrlTagGain + i);
+        pGraphics->GetControlWithTag(tag)->SetTargetAndDrawRECTs(cell);
+      }
+
+      // Row 2 controls (4 columns)
+      const int row2Cols = 4;
+      for (int i = 0; i < row2Cols; ++i) {
+        IRECT cell = row2.GetGridCell(i, 1, row1Cols).GetPadded(scaledPadding);
+        ECtrlTags tag = (ECtrlTags)(kCtrlTagMidiNote + i);
+        pGraphics->GetControlWithTag(tag)->SetTargetAndDrawRECTs(cell);
+      }
+
       return;
     }
 
+    // Initial setup
     pGraphics->SetLayoutOnResize(true);
     pGraphics->AttachCornerResizer(EUIResizerMode::Size, true);
     pGraphics->LoadFont("Roboto-Regular", ROBOTO_FN);
@@ -56,13 +159,12 @@ Taster::Taster(const InstanceInfo& info)
     pGraphics->AttachControl(new taster::WaveControl(waveControlArea), kCtrlTagWaveform);
 
     // Load Area
-    RectSplitter loadSplitter(loadControlArea);
-    IRECT titleBounds = loadSplitter.TakeTop(0.4f);
-    IRECT loadBtnBounds = loadSplitter.TakeTop(0.4f).GetPadded(-5);
-    IRECT versionBounds = loadSplitter.TakeRemaining().GetPadded(-5);
+    IRECT titleBounds = loadControlArea.GetFromTop(loadControlArea.H() * 0.4f);
+    IRECT loadBtnBounds = loadControlArea.GetFromTop(loadControlArea.H() * 0.7f).GetReducedFromTop(loadControlArea.H() * 0.4f).GetPadded(scaledSmallPadding);
+    IRECT versionBounds = loadControlArea.GetFromBottom(loadControlArea.H() * 0.3f).GetPadded(scaledSmallPadding);
 
-    pGraphics->AttachControl(new ITextControl(titleBounds, "Taster", IText(40, COLOR_WHITE)), kCtrlTagTitle);
-    
+    pGraphics->AttachControl(new ITextControl(titleBounds, "Taster", IText(titleFontSize, COLOR_WHITE)), kCtrlTagTitle);
+
     pGraphics->AttachControl(new IVButtonControl(loadBtnBounds, [this](IControl* pCaller) {
       WDL_String path;
       WDL_String dir;
@@ -70,42 +172,38 @@ Taster::Taster(const InstanceInfo& info)
       if (path.GetLength()) {
         this->LoadSample(path.Get());
       }
-    }, "Load Sample"));
+    }, "Load Sample"), kCtrlTagLoadBtn);
 
     WDL_String buildInfoStr;
     GetBuildInfoStr(buildInfoStr, __DATE__, __TIME__);
-    pGraphics->AttachControl(new ITextControl(versionBounds, buildInfoStr.Get(), DEFAULT_TEXT.WithAlign(EAlign::Far).WithFGColor(COLOR_WHITE)), kCtrlTagVersionNumber);
+    pGraphics->AttachControl(new ITextControl(versionBounds, buildInfoStr.Get(), IText(versionFontSize, COLOR_WHITE).WithAlign(EAlign::Far)), kCtrlTagVersionNumber);
 
     // Knobs Grid
-    // Row 1: Gain, Attack, Decay, Sustain, Release (5 columns)
-    // Row 2: MIDI Note, Min Vel, Max Vel, Obey Note Off (4 columns)
-
     RectSplitter bottomSplitter(gridArea);
     IRECT row1 = bottomSplitter.TakeTop(0.5f);
     IRECT row2 = bottomSplitter.TakeRemaining();
 
-    // Row 1 (5 columns)
-    for (int i = 0; i < 5; ++i) {
-      IRECT cell = row1.GetGridCell(i, 1, 5).GetPadded(-5);
-      int paramIdx = -1;
-      switch(i) {
-        case 0: paramIdx = kParamGain; break;
-        case 1: paramIdx = kParamAttack; break;
-        case 2: paramIdx = kParamDecay; break;
-        case 3: paramIdx = kParamSustain; break;
-        case 4: paramIdx = kParamRelease; break;
-      }
-      pGraphics->AttachControl(new IVKnobControl(cell, paramIdx));
+    // Row 1 (5 columns): Gain, Attack, Decay, Sustain, Release
+    const int row1Cols = 5;
+    const int row1Params[] = {kParamGain, kParamAttack, kParamDecay, kParamSustain, kParamRelease};
+    const ECtrlTags row1Tags[] = {kCtrlTagGain, kCtrlTagAttack, kCtrlTagDecay, kCtrlTagSustain, kCtrlTagRelease};
+
+    for (int i = 0; i < row1Cols; ++i) {
+      IRECT cell = row1.GetGridCell(i, 1, row1Cols).GetPadded(scaledPadding);
+      pGraphics->AttachControl(new IVKnobControl(cell, row1Params[i], "", style), row1Tags[i]);
     }
 
-    // Row 2 (4 columns)
-    for (int i = 0; i < 4; ++i) {
-      IRECT cell = row2.GetGridCell(i, 1, 4).GetPadded(-5);
-      switch(i) {
-        case 0: pGraphics->AttachControl(new IVKnobControl(cell, kMidiNote)); break;
-        case 1: pGraphics->AttachControl(new IVKnobControl(cell, kMinVelocity)); break;
-        case 2: pGraphics->AttachControl(new IVKnobControl(cell, kMaxVelocity)); break;
-        case 3: pGraphics->AttachControl(new IVToggleControl(cell, kObeyNoteOff)); break;
+    // Row 2 (4 columns): MIDI Note, Min Vel, Max Vel, Obey Note Off
+    const int row2Cols = 4;
+    const int row2Params[] = {kMidiNote, kMinVelocity, kMaxVelocity, kObeyNoteOff};
+    const ECtrlTags row2Tags[] = {kCtrlTagMidiNote, kCtrlTagMinVel, kCtrlTagMaxVel, kCtrlTagObeyNoteOff};
+
+    for (int i = 0; i < row2Cols; ++i) {
+      IRECT cell = row2.GetGridCell(i, 1, row1Cols).GetPadded(scaledPadding);
+      if (i == 3) {
+        pGraphics->AttachControl(new IVToggleControl(cell, row2Params[i], "", style), row2Tags[i]);
+      } else {
+        pGraphics->AttachControl(new IVKnobControl(cell, row2Params[i], "", style), row2Tags[i]);
       }
     }
   };
@@ -216,7 +314,7 @@ void Taster::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
         } else if (mEnvStep >= 0 && mEnvValue >= sustain) {
            mEnvValue = sustain;
            mEnvStage = kSustain;
-           mEnvStep = 0.0;
+          mEnvStep = 0.0;
         }
         break;
       case kSustain:
