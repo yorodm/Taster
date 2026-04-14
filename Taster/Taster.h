@@ -11,11 +11,24 @@ const int kNumPresets = 1;
 
 enum EParams
 {
+  //Gain. Knob with optional text entry
   kParamGain = 0,
+  // Attack. Knob with optional text entry
   kParamAttack,
-  kParamDelay,
+  // Decay.  Knob with optional text entry
+  kParamDecay,
+  // Sustain.  Knob with optional text entry
   kParamSustain,
+  // Release.  Knob with optional text entry
   kParamRelease,
+  // MIDI note. Text entry
+  kMidiNote,
+  // Minimum velocity. Text entry
+  kMinVelocity,
+  // Maximun velocity. Text entry
+  kMaxVelocity,
+  // Obey note off. Checkbox
+  kObeyNoteOff,
   kNumParams
 };
 
@@ -57,4 +70,10 @@ private:
   double mPlayhead = -1.0;
   float mVelocity = 0.f;
   std::shared_ptr<SampleData> mLastUISample;
+  
+  // Envelope State
+  enum EEnvStage { kIdle, kAttack, kDecay, kSustain, kRelease };
+  EEnvStage mEnvStage = kIdle;
+  double mEnvValue = 0.0;
+  double mEnvStep = 0.0;
 };
