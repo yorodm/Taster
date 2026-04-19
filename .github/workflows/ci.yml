@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PROJECT_NAME: RVRSE
+  PROJECT_NAME: Taster
   TEST_TARGET: rvrse_tests
 
 jobs:
